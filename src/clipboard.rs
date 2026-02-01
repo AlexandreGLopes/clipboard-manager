@@ -4,6 +4,7 @@ use std::{
         Arc,
         atomic::{self},
     },
+    time::Duration, // ADICIONE ESTE IMPORT
 };
 
 use cosmic::iced::{futures::SinkExt, stream::channel};
@@ -79,24 +80,86 @@ pub fn sub() -> impl Stream<Item = ClipboardMessage> {
                             Some(WatchRes::Some(res)) => {
                                 let mut data = MimeDataMap::new();
 
-                                for (mime_type, mut pipe) in res {
-                                    let mut contents = Vec::new();
+                                // DEBUG: Mostrar o que foi recebido
+                                eprintln!("=== DEBUG CLIPBOARD WATCHER ===");
+                                eprintln!("Número de pipes MIME recebidos: {}", res.len());
 
-                                    match pipe.read_to_end(&mut contents) {
-                                        Ok(len) => {
-                                            if len == 0 {
+                                for (i, (mime_type, pipe)) in res.into_iter().enumerate() {
+                                    eprintln!("  Processando item {}: MIME = '{}'", i, mime_type);
+
+                                    // SOLUÇÃO: Usar uma thread com timeout
+                                    let read_result = tokio::task::spawn_blocking(move || {
+                                        let mut pipe = pipe;
+                                        let mut contents = Vec::new();
+                                        let mut buf = [0u8; 8192];
+                                        let start = std::time::Instant::now();
+
+                                        loop {
+                                            // Timeout de 50ms
+                                            if start.elapsed() > Duration::from_millis(50) {
+                                                eprintln!("    ⏰ TIMEOUT após 50ms");
+                                                return Err((
+                                                    mime_type,
+                                                    std::io::Error::new(
+                                                        std::io::ErrorKind::TimedOut,
+                                                        "Timeout reading pipe",
+                                                    ),
+                                                ));
+                                            }
+
+                                            match pipe.read(&mut buf) {
+                                                Ok(0) => break, // EOF
+                                                Ok(n) => {
+                                                    contents.extend_from_slice(&buf[..n]);
+
+                                                    // Limitar tamanho (prevenção)
+                                                    if contents.len() > 10_000_000 {
+                                                        eprintln!(
+                                                            "    ⚠️  Dados muito grandes (>10MB)"
+                                                        );
+                                                        break;
+                                                    }
+                                                }
+                                                Err(e)
+                                                    if e.kind()
+                                                        == std::io::ErrorKind::WouldBlock =>
+                                                {
+                                                    // Não há dados disponíveis agora
+                                                    std::thread::sleep(Duration::from_micros(100));
+                                                    continue;
+                                                }
+                                                Err(e) => {
+                                                    return Err((mime_type, e));
+                                                }
+                                            }
+                                        }
+
+                                        Ok((mime_type, contents))
+                                    })
+                                    .await;
+
+                                    match read_result {
+                                        Ok(Ok((mime_type, contents))) => {
+                                            if contents.is_empty() {
                                                 debug!("data is empty: {mime_type}");
+                                                eprintln!("    Tamanho: 0 bytes (VAZIO)");
                                             } else {
+                                                eprintln!("    Tamanho: {} bytes", contents.len());
                                                 data.insert(mime_type, contents);
                                             }
                                         }
-                                        Err(e) => {
-                                            warn!(
-                                                "read error on external pipe clipboard: {mime_type} {e}"
+                                        Ok(Err((mime_type, e))) => {
+                                            eprintln!(
+                                                "    ❌ ERRO na leitura de '{}': {}",
+                                                mime_type, e
                                             );
+                                        }
+                                        Err(_) => {
+                                            eprintln!("    💥 THREAD PANIC - ignorando");
                                         }
                                     }
                                 }
+                                eprintln!("===============================");
 
                                 if !data.is_empty() {
                                     let mimes = data
@@ -105,7 +168,13 @@ pub fn sub() -> impl Stream<Item = ClipboardMessage> {
                                         .collect_vec();
 
                                     debug!("send mime types to db: {mimes:?}");
+
+                                    // DEBUG extra
+                                    eprintln!("✅ Enviando {} formatos para o app", data.len());
+
                                     output.send(ClipboardMessage::Data(data)).await.unwrap();
+                                } else {
+                                    eprintln!("⚠️  Nenhum dado válido coletado");
                                 }
                             }
 
@@ -141,55 +210,3 @@ pub fn sub() -> impl Stream<Item = ClipboardMessage> {
         }
     })
 }
-
-// unfold experiment, doesn't work with channel, but better error management
-/*
-
-enum State {
-    Init,
-    Idle(paste_watch::Watcher),
-    Error,
-}
-
-pub fn sub2() -> Subscription<Message> {
-    struct Connect;
-
-    subscription::unfold(
-        std::any::TypeId::of::<Connect>(),
-        State::Init,
-        |state| {
-
-            async move {
-                match state {
-                    State::Init => {
-                        match paste_watch::Watcher::init(paste_watch::ClipboardType::Regular) {
-                            Ok(watcher) => {
-                                return (Message::Connected, State::Idle(watcher));
-                            }
-                            Err(e) => {
-                                return (Message::Error(e), State::Error);
-                            }
-                        }
-                    }
-                    State::Idle(watcher) => {
-
-                        let e = watcher.start_watching2(
-                            paste_watch::Seat::Unspecified,
-                            paste_watch::MimeType::Any,
-                        );
-
-
-                        todo!()
-                    }
-
-                    State::Error => {
-                        // todo
-                        todo!()
-                    }
-                }
-            }
-        },
-    )
-}
-
- */

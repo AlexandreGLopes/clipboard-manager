@@ -22,6 +22,34 @@ use cosmic::cctk::{
     },
 };
 
+const BLOCKING_MIME_TYPES: &[&str] = &[
+    "COMPOUND_TEXT",
+    "SAVE_TARGETS",
+    "text/_moz_htmlinfo",
+    "text/_moz_htmlcontext",
+    "text/x-moz-url-priv",
+];
+
+fn should_include_mime_type(mime_type: &str) -> bool {
+    // Excluir tipos problemáticos
+    if BLOCKING_MIME_TYPES.contains(&mime_type) {
+        return false;
+    }
+
+    // Incluir apenas tipos úteis
+    let useful_types = [
+        "text/plain",
+        "text/plain;charset=utf-8",
+        "text/html",
+        "UTF8_STRING",
+        "STRING",
+        "TEXT",
+        "text/uri-list",
+    ];
+
+    useful_types.contains(&mime_type) || mime_type.starts_with("image/")
+}
+
 /// Seat to operate on.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Hash, PartialOrd, Ord, Default)]
 pub enum Seat<'a> {
@@ -391,6 +419,12 @@ impl Watcher {
                 let mut res = Vec::with_capacity(mime_types.len());
 
                 for mime_type in mime_types {
+                    // FILTRO: Ignorar MIME types problemáticos
+                    if !should_include_mime_type(&mime_type) {
+                        info!("Ignorando MIME type problemático: {}", mime_type);
+                        continue;
+                    }
+
                     // Create a pipe for content transfer.
                     let (read, write) = std::io::pipe().map_err(Error::PipeCreation)?;
 
@@ -401,7 +435,13 @@ impl Watcher {
                     res.push((mime_type, read));
                 }
 
-                Ok(res)
+                // Se depois de filtrar não sobrou nada, considerar clipboard vazio
+                if res.is_empty() {
+                    info!("Nenhum MIME type útil após filtro");
+                    Err(Error::ClipboardEmpty)
+                } else {
+                    Ok(res)
+                }
             }
             None => {
                 info!("keyboard is empty");

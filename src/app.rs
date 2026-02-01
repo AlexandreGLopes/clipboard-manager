@@ -370,6 +370,37 @@ impl<Db: DbTrait + 'static> cosmic::Application for AppState<Db> {
                     self.clipboard_state = ClipboardState::Connected;
                 }
                 clipboard::ClipboardMessage::Data(data) => {
+                    // ADICIONE DEBUG AQUI
+                    eprintln!("=== DEBUG CLIPBOARD DATA ===");
+                    eprintln!("Número de formatos MIME: {}", data.len());
+
+                    for (i, mime_type) in data.keys().enumerate() {
+                        eprintln!("  Formato {}: {}", i, mime_type);
+
+                        if let Some(content) = data.get(mime_type) {
+                            eprintln!("    Tamanho: {} bytes", content.len());
+
+                            // Verifique se é texto
+                            if mime_type.starts_with("text/") {
+                                match std::str::from_utf8(content) {
+                                    Ok(text) => {
+                                        eprintln!(
+                                            "    Conteúdo texto (primeiros 200 chars): {}",
+                                            text.chars().take(200).collect::<String>()
+                                        );
+                                    }
+                                    Err(e) => {
+                                        eprintln!("    Não é UTF-8 válido: {}", e);
+                                    }
+                                }
+                            } else if mime_type.contains("html") || mime_type.contains("HTML") {
+                                eprintln!("    É HTML (pode ser do Firefox)");
+                                // O Firefox costuma colocar HTML no clipboard
+                            }
+                        }
+                    }
+                    eprintln!("============================");
+
                     if let Err(e) = block_on(self.db.insert(data)) {
                         error!("can't insert data: {e}");
                     }

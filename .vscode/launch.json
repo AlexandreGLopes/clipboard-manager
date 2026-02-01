@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug clipboard-manager",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${workspaceFolder}/target/debug/cosmic-ext-applet-clipboard-manager",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "RUST_BACKTRACE": "1",
+        "RUST_LOG": "debug"
+      },
+      "preLaunchTask": "cargo clean build debug"
+    }
+  ]
+}

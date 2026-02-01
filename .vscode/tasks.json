@@ -1,0 +1,26 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "cargo build",
+      "type": "shell",
+      "command": "cargo build",
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "cargo clean build",
+      "type": "shell",
+      "command": "cargo clean && cargo build",
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "cargo clean build debug",
+      "type": "shell",
+      "command": "cargo clean && RUST_BACKTRACE=1 RUST_LOG=debug cargo build",
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    }
+  ]
+}
